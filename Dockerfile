@@ -2,19 +2,15 @@
 # Reduces image size by ~70% and improves build time
 
 FROM node:20-alpine AS base
-RUN apk add --no-cache libc6-compat
+RUN apk add --no-cache libc6-compat openssl
 WORKDIR /app
-
-# Install dependencies only when needed
-FROM base AS deps
-COPY package.json package-lock.json ./
-RUN npm ci --only=production --ignore-scripts && \
-    npm cache clean --force
 
 # Development dependencies for build
 FROM base AS build-deps
+# Herramientas para compilar módulos nativos (bcrypt) en Alpine/musl.
+RUN apk add --no-cache python3 make g++
 COPY package.json package-lock.json ./
-RUN npm ci --ignore-scripts && \
+RUN npm ci && \
     npm cache clean --force
 
 # Rebuild the source code only when needed
@@ -24,12 +20,27 @@ COPY . .
 
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV NODE_ENV=production
+# Next.js puede superar el heap por defecto (~2 GB) en proyectos grandes.
+ENV NODE_OPTIONS="--max-old-space-size=3072"
 
 # Generate Prisma Client
 RUN npx prisma generate
 
 # Build Next.js application with standalone output
 RUN npm run build
+
+# Image used only to run Prisma migrations against the database.
+# It keeps the full node_modules (Prisma CLI included) and the migrations folder.
+FROM base AS migrate
+WORKDIR /app
+COPY --from=build-deps /app/node_modules ./node_modules
+COPY prisma ./prisma
+COPY config ./config
+COPY package.json ./
+# El seed usa @prisma/client, así que generamos el cliente en esta imagen.
+ARG DATABASE_URL="postgresql://user:pass@localhost:5432/db?schema=public"
+RUN DATABASE_URL=$DATABASE_URL ./node_modules/.bin/prisma generate
+CMD ["./node_modules/.bin/prisma", "migrate", "deploy"]
 
 # Production image, copy all the files and run next
 FROM base AS runner
