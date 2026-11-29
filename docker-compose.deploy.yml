@@ -27,6 +27,7 @@ services:
       - web
 
   sgde-migrate:
+    image: ghcr.io/011010/sgde-mvp-migrate:${IMAGE_TAG:-latest}
     build:
       context: .
       target: migrate
@@ -41,6 +42,7 @@ services:
       - web
 
   sgde-app:
+    image: ghcr.io/011010/sgde-mvp-app:${IMAGE_TAG:-latest}
     build:
       context: .
     container_name: sgde-app
